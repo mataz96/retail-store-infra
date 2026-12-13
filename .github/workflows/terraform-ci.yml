@@ -47,11 +47,12 @@ jobs:
           directory: .
           framework: terraform
           soft_fail: true
-          output_format: cli
+          output_format: cli,sarif
+          output_file_path: console,checkov-report
+
       - name: Upload Checkov Report Artifact
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: checkov-security-report
-          path: results.sarif
-  
+          path: checkov-report/
