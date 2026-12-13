@@ -1,0 +1,13 @@
+# Terraform local cache & state files
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl
+crash.log
+*.tfvars.json
+
+# Lambda generated zip
+modules/serverless/lambda/*.zip
+
+# macOS
+.DS_Store
