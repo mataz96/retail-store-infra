@@ -50,9 +50,13 @@ jobs:
           output_format: cli,sarif
           output_file_path: console,checkov-report
 
+      - name: Save Checkov Report to File
+        if: always()
+        run: printf '%s\n' "$CHECKOV_RESULTS" > checkov-report.txt
+
       - name: Upload Checkov Report Artifact
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: checkov-security-report
-          path: checkov-report/
+          path: checkov-report.txt
