@@ -29,9 +29,8 @@ resource "aws_security_group" "node" {
   }
 
   tags = {
-    Name                                        = "${var.project_name}-${var.environment}-node-sg"
-    Environment                                 = var.environment
-    "kubernetes.io/cluster/${var.cluster_name}" = "owned"
+    Name        = "${var.project_name}-${var.environment}-node-sg"
+    Environment = var.environment
   }
 }
 
