@@ -146,7 +146,7 @@ Traffic weight shifting during two live `ui` Canary rollouts (`20% → pause →
 - **Zero Static AWS Keys in Pods:** Three dedicated IRSA roles in `modules/eks/irsa.tf` scope access for `aws-load-balancer-controller`, `external-secrets` (single RDS secret ARN), and `cart-sa` (single DynamoDB table + `/index/*`).
 - **Encrypted Remote State:** Terraform state uses S3 server-side encryption (`AES256`), versioning, full public-access blocking, and DynamoDB locking.
 - **Hardened Containers:** Multi-stage builds across Java 21 (`eclipse-temurin:21-jre-alpine`), Go 1.25 (`alpine:3.21`), and Node.js 20 (`node:20-alpine`), all running as non-root users (`appuser` / `node`).
-- **Shift-Left & Cost Hygiene:** Checkov, SonarCloud, and Trivy run in GitHub Actions; demo environments use `PAY_PER_REQUEST` DynamoDB, 7-day CloudWatch log retention, single-AZ RDS, and reproducible full teardown.
+- **Shift-Left & Cost Hygiene:** Checkov, SonarCloud, and Trivy run in GitHub Actions; demo environments use `PAY_PER_REQUEST` DynamoDB, 7-day CloudWatch log retention, and single-AZ RDS.
 
 ---
 
@@ -158,14 +158,14 @@ Traffic weight shifting during two live `ui` Canary rollouts (`20% → pause →
 | **ALB stuck with `HTTP 503`** | Both the EKS auto-created cluster SG and custom `node-sg` carried `kubernetes.io/cluster/<name>`, causing `expected exactly one securityGroup`. | Removed the duplicate `kubernetes.io/cluster/${var.cluster_name}` tag from `aws_security_group.node` in `modules/security/main.tf`. |
 | **Istio Helm repo `403 Forbidden`** | Legacy GCS chart repo `istio-release.storage.googleapis.com` was deprecated. | Switched to the official `https://blob.istio.io/istio-release/charts` repository (Istio `v1.32.2`). |
 | **External Secrets CRD & webhook error** | Latest External Secrets Operator removed `v1beta1` and raced webhook endpoints right after Helm install. | Upgraded `ClusterSecretStore` and `ExternalSecret` to `external-secrets.io/v1` and waited for webhook rollout readiness. |
-| **Kiali showed `50% / 50%` after Canary finished** | When `ui-stable` and `ui-canary` select the same single pod, `istio-ingressgateway` (`reporter="source"`) logs 100% to `ui-stable`, while inbound Envoy (`reporter="destination"`) maps alphabetically to `ui-canary`. Kiali merges both. | Replaced Kiali with **Grafana** and filtered PromQL strictly by `reporter="source"`. |
+| **Unfiltered Istio metrics showed `50% / 50%` after Canary finished** | When `ui-stable` and `ui-canary` select the same single pod, `istio-ingressgateway` (`reporter="source"`) logs 100% to `ui-stable`, while inbound Envoy (`reporter="destination"`) maps alphabetically to `ui-canary`. | Filtered Grafana PromQL queries strictly by `reporter="source"` so traffic percentages sum accurately to 100%. |
 | **Istio `1.32` pods counted as `1/1` in custom scripts** | Native Kubernetes sidecars place `istio-proxy` inside `initContainerStatuses` (`restartPolicy: Always`) rather than `containerStatuses`. | Included native sidecar init containers when computing readiness counts (`2/2`). |
 | **Orders service DB connection env vars** | Spring Boot config uses `retail.orders.persistence` (no `.postgres.`) and `name` (not `dbname`). | Mapped `RETAIL_ORDERS_PERSISTENCE_{ENDPOINT,NAME,USERNAME,PASSWORD}` in `orders.yaml`. |
 | **Checkov artifact upload empty** | `checkov-action@v12` exports CLI output inside `$CHECKOV_RESULTS`. | Wrote `printf '%s\n' "$CHECKOV_RESULTS" > checkov-report.txt` before `actions/upload-artifact@v4`. |
 
 ---
 
-## Quickstart & Safe Teardown
+## Quickstart
 
 ### 1. Bootstrap Remote State (one-time)
 ```bash
@@ -185,18 +185,6 @@ aws eks update-kubeconfig --region us-east-1 --name retail-store-dev
 
 ### 3. Install Cluster Add-ons & Sync GitOps
 Install `aws-load-balancer-controller`, `external-secrets` (`v1`), Istio (`v1.32.2` from `https://blob.istio.io/istio-release/charts`), Prometheus, Grafana, Argo CD, and Argo Rollouts, then apply `argocd/app-dev.yaml` and `argocd/app-prod.yaml` from [`retail-store-gitops`](https://github.com/mataz96/retail-store-gitops).
-
-### 4. Clean Teardown (Back to `$0.00`)
-Always delete Argo CD applications and the ALB Ingress **before** `terraform destroy` so the AWS Load Balancer Controller removes the ALB and ENIs cleanly:
-
-```bash
-kubectl delete application retail-store-dev retail-store-prod -n argocd
-kubectl delete ingress retail-store-alb -n istio-system --ignore-not-found
-aws elbv2 describe-load-balancers --region us-east-1 --query 'LoadBalancers[].LoadBalancerName'
-
-cd environments/dev
-terraform destroy -auto-approve
-```
 
 ---
 
